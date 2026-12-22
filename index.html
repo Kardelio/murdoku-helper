@@ -84,6 +84,11 @@
   .stage { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px; box-shadow: 0 1px 2px rgba(20,30,60,.04); overflow: auto; }
   svg { user-select: none; background: #fff; }
   .cell { fill: #fff; stroke: #ccc; stroke-width: 1; }
+  .slot { fill: transparent; stroke: none; }
+  .slot.live { cursor: pointer; }
+  .slot.live:hover { fill: rgba(47,91,234,.08); }
+  .hintl { font: bold 18px system-ui, sans-serif; fill: #2f5bea; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+  .hintl.victim { fill: #d10f0f; }
   .cell.blocked { fill: #e3e3e3; }
   .cell.conflict { fill: #ffd0d0; }
   .cell.obstacle { fill: #666; cursor: pointer; }
@@ -152,15 +157,16 @@
         <button id="clearTags">Tag colours</button>
         <button id="clearLetters">Letters</button>
         <button id="clearCrosses">X notes</button>
+        <button id="clearHints">Row/col hints</button>
       </div>
     </details>
   </div>
 </div>
 
 <script>
-const CELL = 60, PAD = 10;
+const CELL = 60, PAD = 10, M = 30; // M = margin above/left of the grid for row/column hint slots
 const SAVE = 'murdoku-helper-v1';
-let state = { n: 9, walls: [], letters: {}, obstacles: {}, crosses: {}, tags: [{ id: 't1', color: '#f5a623', label: 'Chair' }], cellTags: {}, checkpoints: [], count: 8, activeTag: 't1', mode: 'walls', block: 'any', active: 'A' };
+let state = { n: 9, walls: [], letters: {}, obstacles: {}, crosses: {}, hintRows: {}, hintCols: {}, tags: [{ id: 't1', color: '#f5a623', label: 'Chair' }], cellTags: {}, checkpoints: [], count: 8, activeTag: 't1', mode: 'walls', block: 'any', active: 'A' };
 // walls: "h,r,c" = line under cell (r,c) (between row r and r+1); "v,r,c" = line right of cell (r,c)
 let walls = new Set();
 
@@ -201,8 +207,19 @@ function render() {
   const svg = $('board');
   svg.innerHTML = '';
   renderPalette();
-  svg.setAttribute('viewBox', `0 0 ${size + PAD * 2} ${size + PAD * 2}`);
-  const g = el('g', { transform: `translate(${PAD},${PAD})` }, svg);
+  svg.setAttribute('viewBox', `0 0 ${size + M + PAD} ${size + M + PAD}`);
+  const defs = el('defs', {}, svg);
+  const pat = el('pattern', { id: 'hatch', width: 8, height: 8, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' }, defs);
+  el('line', { x1: 0, y1: 0, x2: 0, y2: 8, stroke: '#a9bdf0', 'stroke-width': 2.5 }, pat);
+  // fading grid-line extensions: opaque at the grid edge, transparent at the outer end
+  const fade = (id, x1, y1, x2, y2) => {
+    const lg = el('linearGradient', { id, gradientUnits: 'userSpaceOnUse', x1, y1, x2, y2 }, defs);
+    el('stop', { offset: '0', 'stop-color': '#bbb', 'stop-opacity': 1 }, lg);
+    el('stop', { offset: '1', 'stop-color': '#bbb', 'stop-opacity': 0 }, lg);
+  };
+  fade('fadeTop', 0, 0, 0, -M);
+  fade('fadeLeft', 0, 0, -M, 0);
+  const g = el('g', { transform: `translate(${M},${M})` }, svg);
 
   // cells
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
@@ -212,10 +229,15 @@ function render() {
     const cross = !!state.crosses[key] && !obs;
     const tag = !obs && state.tags.find(t => t.id === state.cellTags[key]);
     const blocked = !L && !obs && !cross && (state.block === 'any' ? by.length > 0 : by.includes(state.active));
-    const conflict = L && (cross || state.block === 'any' ? by.length > 0 : by.includes(L));
+    const conflict = L && (cross || (state.block === 'any' ? by.length > 0 : by.includes(L)));
+    // suspected (hinted) letters for this row/column: shown as a hatch, never as a real block
+    const hints = [state.hintRows[r], state.hintCols[c]].filter(Boolean);
+    const suspect = !L && !obs && !blocked && hints.some(h => state.block === 'any' || h === state.active);
     const rect = el('rect', { x: c * CELL, y: r * CELL, width: CELL, height: CELL,
-      class: 'cell' + (obs ? ' obstacle' : '') + (blocked ? ' blocked' : '') + (conflict ? ' conflict' : '') }, g);
+      class: 'cell' + (obs ? ' obstacle' : '') + (blocked ? ' blocked' : '') + (conflict ? ' conflict' : '') + (suspect ? ' suspect' : '') }, g);
     if (tag && !conflict) { rect.style.fill = tag.color; rect.style.fillOpacity = 0.6; }
+    // suspected hatch is an overlay, so it also shows on top of colour-tagged cells
+    if (suspect) el('rect', { x: c * CELL, y: r * CELL, width: CELL, height: CELL, fill: 'url(#hatch)', 'pointer-events': 'none' }, g);
     rect.addEventListener('click', () => { if (state.mode === 'letters') cellClick(r, c); });
     rect.addEventListener('mousedown', e => {
       if (state.mode === 'tags') {
@@ -237,6 +259,29 @@ function render() {
     if (L) { const t = el('text', { x: c * CELL + CELL / 2, y: r * CELL + CELL / 2, class: 'letter' + (L === 'V' ? ' victim' : '') }, g); t.textContent = L; }
     else if (blocked) { const t = el('text', { x: c * CELL + CELL / 2, y: r * CELL + CELL / 2, class: 'x' }, g); t.textContent = '✕'; }
   }
+
+  // faint extension of the grid lines into the margin: one hint slot per column (top) and row (left)
+  const slot = (kind, i) => {
+    const hint = kind === 'col' ? state.hintCols[i] : state.hintRows[i];
+    const x = kind === 'col' ? i * CELL : -M, y = kind === 'col' ? -M : i * CELL;
+    const w = kind === 'col' ? CELL : M, h = kind === 'col' ? M : CELL;
+    const r = el('rect', { x, y, width: w, height: h, class: 'slot' + (hint ? ' has' : '') + (state.mode === 'letters' ? ' live' : '') }, g);
+    r.addEventListener('click', () => {
+      if (state.mode !== 'letters' || state.active === '#x') return;
+      const store = kind === 'col' ? state.hintCols : state.hintRows;
+      if (state.active === '' || store[i] === state.active) delete store[i]; else store[i] = state.active;
+      save(); render();
+    });
+    if (hint) {
+      const t = el('text', { x: x + w / 2, y: y + h / 2, class: 'hintl' + (hint === 'V' ? ' victim' : '') }, g);
+      t.textContent = hint;
+    }
+  };
+  for (let i = 0; i <= n; i++) {
+    el('line', { x1: i * CELL, y1: 0, x2: i * CELL, y2: -M, stroke: 'url(#fadeTop)', 'stroke-width': 1, 'pointer-events': 'none' }, g);
+    el('line', { x1: 0, y1: i * CELL, x2: -M, y2: i * CELL, stroke: 'url(#fadeLeft)', 'stroke-width': 1, 'pointer-events': 'none' }, g);
+  }
+  for (let i = 0; i < n; i++) { slot('col', i); slot('row', i); }
 
   // walls (drawn) incl. outer border
   const line = (x1, y1, x2, y2) => el('line', { x1, y1, x2, y2, class: 'wall' }, g);
@@ -331,6 +376,7 @@ function renderCheckpoints() {
     back.onclick = () => {
       state.letters = Object.assign({}, cp.letters);
       state.crosses = Object.assign({}, cp.crosses);
+      if (cp.hintRows) { state.hintRows = Object.assign({}, cp.hintRows); state.hintCols = Object.assign({}, cp.hintCols); }
       save(); render();
     };
     const del = document.createElement('button');
@@ -344,7 +390,9 @@ $('saveCp').onclick = () => {
   state.checkpoints.push({
     name: 'Checkpoint ' + (state.checkpoints.length + 1),
     letters: Object.assign({}, state.letters),
-    crosses: Object.assign({}, state.crosses)
+    crosses: Object.assign({}, state.crosses),
+    hintRows: Object.assign({}, state.hintRows),
+    hintCols: Object.assign({}, state.hintCols)
   });
   save(); renderCheckpoints();
 };
@@ -421,7 +469,7 @@ function renderUI() {
     ? 'Select a tag (the circle), then click or drag over cells to colour them. Starting on a cell that already has that colour erases. Tags are only notes: they do not affect any rules.'
     : state.mode === 'blocks'
     ? 'Click or click-and-drag cells to mark obstacles (plant pots, tables, etc.) that can\'t hold a letter. Starting on an existing obstacle erases instead.'
-    : 'Pick a letter, then click a cell to place it (click again to remove). Grey ✕ = blocked by the rule; red = a conflict. Keys A–Z select a letter; X (or the ✕ note button) places a red ✕ note: your own "cannot go here" marker that does not block anything.';
+    : 'Pick a letter, then click a cell to place it (click again to remove). Grey ✕ = blocked by the rule; red = a conflict. Click the faint boxes above a column or left of a row to tag it with the selected letter as a suspected hint (shown as a blue hatch, not a real block). Keys A–Z select a letter; X (or the ✕ note button) places a red ✕ note: your own "cannot go here" marker that does not block anything.';
   renderPalette();
   renderTags();
   renderCheckpoints();
@@ -432,7 +480,7 @@ $('apply').onclick = () => {
   const n = Math.max(3, Math.min(15, parseInt($('size').value) || 9));
   const cnt = Math.max(1, Math.min(21, parseInt($('count').value) || 8));
   if ((walls.size || Object.keys(state.letters).length || Object.keys(state.obstacles).length || Object.keys(state.crosses).length || Object.keys(state.cellTags).length) && !confirm('Changing size clears walls and letters. Continue?')) return;
-  state.n = n; state.count = cnt; state.letters = {}; state.obstacles = {}; state.crosses = {}; state.cellTags = {}; state.checkpoints = []; walls = new Set(); state.active = 'A';
+  state.n = n; state.count = cnt; state.letters = {}; state.obstacles = {}; state.crosses = {}; state.hintRows = {}; state.hintCols = {}; state.cellTags = {}; state.checkpoints = []; walls = new Set(); state.active = 'A';
   save(); renderUI();
   $('setup').open = false;
 };
@@ -453,6 +501,7 @@ $('count').onchange = () => {
 };
 $('mWalls').onclick = () => { state.mode = 'walls'; save(); renderUI(); };
 $('mBlocks').onclick = () => { state.mode = 'blocks'; save(); renderUI(); };
+$('clearHints').onclick = () => { state.hintRows = {}; state.hintCols = {}; save(); render(); };
 $('clearCrosses').onclick = () => { state.crosses = {}; save(); render(); };
 $('clearBlocks').onclick = () => { state.obstacles = {}; save(); render(); };
 $('mTags').onclick = () => { state.mode = 'tags'; save(); renderUI(); };
