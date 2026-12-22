@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Murdoku Helper</title>
+<style>
+  :root { --accent: #2f5bea; --accent-soft: #e8eeff; --line: #e1e4ea; --muted: #6b7280; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; color: #1f2430; background: #f3f4f7; }
+  html, body { height: 100%; }
+  body { display: flex; flex-direction: column; }
+  .topbar { flex: none; display: flex; align-items: baseline; gap: 14px; padding: 10px 20px; background: #fff; border-bottom: 1px solid var(--line); }
+  .topbar h1 { margin: 0; font-size: 19px; letter-spacing: -.01em; }
+  .topbar p { margin: 0; color: var(--muted); font-size: 13px; }
+  .split { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 16px; }
+  .sidebar { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 2px; }
+  .stage { min-height: 0; display: flex; align-items: center; justify-content: center; }
+  .stage svg { width: min(100%, calc(100dvh - 110px)); height: auto; display: block; }
+  @media (max-width: 800px) {
+    html, body { height: auto; }
+    .split { grid-template-columns: 1fr; }
+    .sidebar { overflow: visible; }
+    .stage svg { width: 100%; }
+    .topbar p { display: none; }
+  }
+  .card { flex: none; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; box-shadow: 0 1px 2px rgba(20,30,60,.04); }
+  .card h2 { margin: 0 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 700; }
+  button { font: inherit; font-size: 14px; padding: 8px 12px; cursor: pointer; border: 1px solid var(--line); background: #fff; color: #1f2430; border-radius: 8px; transition: background .12s, border-color .12s; }
+  button:hover { background: #f5f7fb; border-color: #c9cfdb; }
+  button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary { background: #1f2430; border-color: #1f2430; color: #fff; }
+  button.primary:hover { background: #343b4d; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  input, select { font: inherit; font-size: 14px; border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; background: #fff; }
+  .fields { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+  .fields label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+  .fields input { width: 76px; }
+  .fields select { width: 76px; }
+  .plusv { font-size: 13px; color: #b02a2a; font-weight: 600; padding-bottom: 8px; }
+  #palette button.placed { background: #eaf6ec; border-color: #9bd0a3; color: #2e7d32; }
+  #palette button.placed.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  #palette button.placed::after { content: ' ✓'; font-size: 11px; }
+  #palette button.dup::after { content: attr(data-dup); color: #b02a2a; font-size: 11px; }
+  #palette button.victim { color: #c01818; border-color: #eab5b5; background: #fff5f5; font-weight: 800; }
+  #palette button.victim.placed { background: #ffe3e3; border-color: #e08a8a; color: #c01818; }
+  #palette button.victim.on { background: #c01818; border-color: #c01818; color: #fff; }
+  .letter.victim { fill: #d10f0f; }
+  #leftInfo { font-size: 13px; color: var(--muted); margin: 0 0 10px; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row input[type=number] { width: 70px; }
+  .row .grow { flex: 1; }
+  .modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .modes button { padding: 8px 2px; font-size: 13px; }
+  .modes button small { display: block; font-size: 11px; opacity: .7; margin-top: 1px; }
+  .hint { color: var(--muted); font-size: 12px; line-height: 1.4; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+  #palette { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  #palette button { min-width: 40px; padding: 8px 0; font-weight: 700; }
+  #palette button:last-child, #palette button:nth-last-child(2) { padding: 8px 12px; }
+  #lettersPanel label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  #lettersPanel select { width: 100%; }
+  .tagrow { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; padding: 4px; border-radius: 8px; border: 1px solid transparent; }
+  .tagrow.sel { background: var(--accent-soft); border-color: #b9c9fa; }
+  .tagrow input[type=color] { width: 34px; height: 32px; padding: 2px; flex: none; cursor: pointer; }
+  .tagrow input[type=text] { flex: 1; min-width: 0; padding: 6px 8px; }
+  .tagrow button { padding: 5px 9px; flex: none; }
+  .cprow { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
+  .cprow input[type=text] { flex: 1; min-width: 0; padding: 6px 8px; }
+  .cprow .count { font-size: 12px; color: var(--muted); flex: none; }
+  .cprow button { padding: 5px 9px; flex: none; }
+  #saveCp { width: 100%; }
+  #addTag { width: 100%; border-style: dashed; color: var(--muted); }
+  .clears { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .danger { background: #fff5f5; border-color: #f0c9c9; }
+  .card summary { cursor: pointer; list-style: none; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; font-weight: 700; color: var(--muted); display: flex; justify-content: space-between; align-items: center; }
+  .card summary::-webkit-details-marker { display: none; }
+  .card summary::after { content: '▸'; font-size: 13px; }
+  .card[open] summary::after { content: '▾'; }
+  .danger summary { color: #b04545; }
+  .card[open] > .fields, .card[open] > .clears { margin-top: 10px; }
+  #cpList { max-height: 110px; overflow-y: auto; }
+  .danger button { background: #fff; border-color: #eab5b5; }
+  .danger button:hover { background: #ffe9e9; border-color: #d98a8a; }
+  .clears button { font-size: 13px; padding: 7px 8px; color: #b02a2a; }
+  .stage { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px; box-shadow: 0 1px 2px rgba(20,30,60,.04); overflow: auto; }
+  svg { user-select: none; background: #fff; }
+  .cell { fill: #fff; stroke: #ccc; stroke-width: 1; }
+  .cell.blocked { fill: #e3e3e3; }
+  .cell.conflict { fill: #ffd0d0; }
+  .cell.obstacle { fill: #666; cursor: pointer; }
+  .letter { font: bold 28px system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+  .note { font: bold 34px system-ui, sans-serif; fill: #d33; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+  .x { font: 20px system-ui, sans-serif; fill: #aaa; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+  .wall { stroke: #111; stroke-width: 6; stroke-linecap: square; pointer-events: none; }
+  .hit { stroke: transparent; stroke-width: 14; cursor: pointer; }
+  .hit:hover { stroke: rgba(40,120,255,.35); }
+</style>
+</head>
+<body>
+<header class="topbar"><h1>Murdoku Helper</h1><p>Draw rooms, add notes, try out letters.</p></header>
+<div class="split">
+  <div class="stage"><svg id="board"></svg></div>
+  <div class="sidebar">
+    <details class="card" id="setup">
+      <summary id="setupSummary">Setup</summary>
+      <div class="fields">
+        <label>Grid size <input id="size" type="number" min="3" max="15" value="9"></label>
+        <label>Letters A to <select id="count"></select></label>
+        <span class="plusv">+ V (victim)</span>
+      </div>
+      <button id="apply" class="primary" style="width:100%;margin-top:10px">Set size (resets)</button>
+    </details>
+
+    <div class="card">
+      <h2>Tool</h2>
+      <div class="modes">
+        <button id="mWalls" title="Draw room lines">Walls</button>
+        <button id="mBlocks" title="Tables, plant pots">Obstacles</button>
+        <button id="mTags" title="Colour cells, e.g. chairs">Colours</button>
+        <button id="mLetters" title="Try letter placements">Letters</button>
+      </div>
+      <div class="hint" id="hint"></div>
+    </div>
+
+    <div class="card" id="cpPanel">
+      <h2>Checkpoints</h2>
+      <button id="saveCp" class="primary">Save checkpoint (letters + X notes)</button>
+      <div id="cpList"></div>
+    </div>
+
+    <div class="card" id="lettersPanel">
+      <h2>Letters</h2>
+      <div id="palette"></div>
+      <div id="leftInfo"></div>
+      <label for="blockMode">Blocking rule</label>
+      <select id="blockMode">
+        <option value="any">Any letter blocks its row &amp; column</option>
+        <option value="same">Only the selected letter</option>
+      </select>
+    </div>
+
+    <div class="card" id="tagPanel">
+      <h2>Colour tags</h2>
+      <div id="tagList"></div>
+      <button id="addTag">+ Add tag</button>
+    </div>
+
+    <details class="card danger">
+      <summary>Clear (destructive)</summary>
+      <div class="clears">
+        <button id="clearWalls">Walls</button>
+        <button id="clearBlocks">Obstacles</button>
+        <button id="clearTags">Tag colours</button>
+        <button id="clearLetters">Letters</button>
+        <button id="clearCrosses">X notes</button>
+      </div>
+    </details>
+  </div>
+</div>
+
+<script>
+const CELL = 60, PAD = 10;
+const SAVE = 'murdoku-helper-v1';
+let state = { n: 9, walls: [], letters: {}, obstacles: {}, crosses: {}, tags: [{ id: 't1', color: '#f5a623', label: 'Chair' }], cellTags: {}, checkpoints: [], count: 8, activeTag: 't1', mode: 'walls', block: 'any', active: 'A' };
+// walls: "h,r,c" = line under cell (r,c) (between row r and r+1); "v,r,c" = line right of cell (r,c)
+let walls = new Set();
+
+const $ = id => document.getElementById(id);
+const svgNS = 'http://www.w3.org/2000/svg';
+const el = (tag, attrs, parent) => {
+  const e = document.createElementNS(svgNS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+};
+// A..(count letters) plus V for the victim; count is capped at 21 so it never overlaps V
+const letters = () => [...Array.from({ length: state.count }, (_, i) => String.fromCharCode(65 + i)), 'V'];
+
+function save() {
+  state.walls = [...walls];
+  localStorage.setItem(SAVE, JSON.stringify(state));
+}
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(SAVE));
+    if (s && s.n) { state = Object.assign(state, s); walls = new Set(state.walls); }
+  } catch (e) {}
+}
+
+function blockedBy(r, c) {
+  // returns letters placed in same row/col (other than this cell)
+  const out = [];
+  for (const k in state.letters) {
+    const [lr, lc] = k.split(',').map(Number);
+    if ((lr === r) !== (lc === c) ) out.push(state.letters[k]); // same row xor same col
+  }
+  return out;
+}
+
+function render() {
+  const n = state.n, size = n * CELL;
+  const svg = $('board');
+  svg.innerHTML = '';
+  renderPalette();
+  svg.setAttribute('viewBox', `0 0 ${size + PAD * 2} ${size + PAD * 2}`);
+  const g = el('g', { transform: `translate(${PAD},${PAD})` }, svg);
+
+  // cells
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+    const key = r + ',' + c, L = state.letters[key];
+    const by = blockedBy(r, c);
+    const obs = !!state.obstacles[key];
+    const cross = !!state.crosses[key] && !obs;
+    const tag = !obs && state.tags.find(t => t.id === state.cellTags[key]);
+    const blocked = !L && !obs && !cross && (state.block === 'any' ? by.length > 0 : by.includes(state.active));
+    const conflict = L && (cross || state.block === 'any' ? by.length > 0 : by.includes(L));
+    const rect = el('rect', { x: c * CELL, y: r * CELL, width: CELL, height: CELL,
+      class: 'cell' + (obs ? ' obstacle' : '') + (blocked ? ' blocked' : '') + (conflict ? ' conflict' : '') }, g);
+    if (tag && !conflict) { rect.style.fill = tag.color; rect.style.fillOpacity = 0.6; }
+    rect.addEventListener('click', () => { if (state.mode === 'letters') cellClick(r, c); });
+    rect.addEventListener('mousedown', e => {
+      if (state.mode === 'tags') {
+        e.preventDefault();
+        tagDrag = (state.activeTag && state.cellTags[key] !== state.activeTag) ? 'paint' : 'erase';
+        paintTag(r, c);
+        return;
+      }
+      if (state.mode !== 'blocks') return;
+      e.preventDefault();
+      blockDrag = !state.obstacles[key];
+      paintBlock(r, c);
+    });
+    rect.addEventListener('mouseenter', e => {
+      if (blockDrag !== null && e.buttons & 1) paintBlock(r, c);
+      if (tagDrag !== null && e.buttons & 1) paintTag(r, c);
+    });
+    if (cross && !L) { const t = el('text', { x: c * CELL + CELL / 2, y: r * CELL + CELL / 2, class: 'note' }, g); t.textContent = '✕'; }
+    if (L) { const t = el('text', { x: c * CELL + CELL / 2, y: r * CELL + CELL / 2, class: 'letter' + (L === 'V' ? ' victim' : '') }, g); t.textContent = L; }
+    else if (blocked) { const t = el('text', { x: c * CELL + CELL / 2, y: r * CELL + CELL / 2, class: 'x' }, g); t.textContent = '✕'; }
+  }
+
+  // walls (drawn) incl. outer border
+  const line = (x1, y1, x2, y2) => el('line', { x1, y1, x2, y2, class: 'wall' }, g);
+  el('rect', { x: 0, y: 0, width: size, height: size, fill: 'none', stroke: '#111', 'stroke-width': 6, 'pointer-events': 'none' }, g);
+  // one (possibly hidden) wall line per internal edge, so drags can update live without re-rendering
+  const wallEls = {};
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+    if (r < n - 1) { const k = `h,${r},${c}`; wallEls[k] = line(c * CELL, (r + 1) * CELL, (c + 1) * CELL, (r + 1) * CELL); }
+    if (c < n - 1) { const k = `v,${r},${c}`; wallEls[k] = line((c + 1) * CELL, r * CELL, (c + 1) * CELL, (r + 1) * CELL); }
+  }
+  const showWall = k => wallEls[k].style.display = walls.has(k) ? '' : 'none';
+  for (const k in wallEls) showWall(k);
+
+  // wall hit zones (only in wall mode): press and drag to draw or erase
+  if (state.mode === 'walls') {
+    let dragAdd = null;
+    const apply = k => {
+      if (dragAdd) walls.add(k); else walls.delete(k);
+      showWall(k);
+    };
+    const hit = (k, x1, y1, x2, y2) => {
+      const h = el('line', { x1, y1, x2, y2, class: 'hit' }, g);
+      h.addEventListener('mousedown', e => { e.preventDefault(); dragAdd = !walls.has(k); apply(k); });
+      h.addEventListener('mouseenter', e => { if (dragAdd !== null && e.buttons & 1) apply(k); });
+    };
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+      if (r < n - 1) hit(`h,${r},${c}`, c * CELL + 6, (r + 1) * CELL, (c + 1) * CELL - 6, (r + 1) * CELL);
+      if (c < n - 1) hit(`v,${r},${c}`, (c + 1) * CELL, r * CELL + 6, (c + 1) * CELL, (r + 1) * CELL - 6);
+    }
+    const end = () => { if (dragAdd !== null) { dragAdd = null; save(); } };
+    svg.onmouseup = end;
+    svg.onmouseleave = end;
+    document.addEventListener('mouseup', end, { once: true });
+  }
+}
+
+let blockDrag = null, tagDrag = null;
+document.addEventListener('mouseup', () => {
+  if (blockDrag !== null || tagDrag !== null) { blockDrag = null; tagDrag = null; save(); }
+});
+function paintTag(r, c) {
+  const key = r + ',' + c;
+  if (state.obstacles[key]) return;
+  if (tagDrag === 'paint') state.cellTags[key] = state.activeTag;
+  else delete state.cellTags[key];
+  render();
+}
+
+function renderTags() {
+  const list = $('tagList');
+  list.innerHTML = '';
+  for (const t of state.tags) {
+    const row = document.createElement('div');
+    row.className = 'tagrow' + (state.activeTag === t.id ? ' sel' : '');
+    const pick = document.createElement('button');
+    pick.textContent = state.activeTag === t.id ? '●' : '○';
+    pick.title = 'Select this tag, then paint cells in Colour tags mode';
+    pick.onclick = () => { state.activeTag = t.id; state.mode = 'tags'; save(); renderUI(); };
+    const col = document.createElement('input');
+    col.type = 'color'; col.value = t.color;
+    col.oninput = () => { t.color = col.value; save(); render(); };
+    const lab = document.createElement('input');
+    lab.type = 'text'; lab.value = t.label; lab.placeholder = 'label';
+    lab.oninput = () => { t.label = lab.value; save(); };
+    const del = document.createElement('button');
+    del.textContent = '✕'; del.title = 'Delete tag';
+    del.onclick = () => {
+      state.tags = state.tags.filter(x => x.id !== t.id);
+      for (const k in state.cellTags) if (state.cellTags[k] === t.id) delete state.cellTags[k];
+      if (state.activeTag === t.id) state.activeTag = state.tags.length ? state.tags[0].id : null;
+      save(); renderTags(); render();
+    };
+    row.append(pick, col, lab, del);
+    list.appendChild(row);
+  }
+}
+function renderCheckpoints() {
+  const list = $('cpList');
+  list.innerHTML = '';
+  state.checkpoints.forEach((cp, i) => {
+    const row = document.createElement('div');
+    row.className = 'cprow';
+    const name = document.createElement('input');
+    name.type = 'text'; name.value = cp.name;
+    name.oninput = () => { cp.name = name.value; save(); };
+    const count = document.createElement('span');
+    count.className = 'count';
+    count.textContent = Object.keys(cp.letters).length + ' letters';
+    const back = document.createElement('button');
+    back.textContent = 'Restore';
+    back.title = 'Replace the current letters and X notes with this checkpoint';
+    back.onclick = () => {
+      state.letters = Object.assign({}, cp.letters);
+      state.crosses = Object.assign({}, cp.crosses);
+      save(); render();
+    };
+    const del = document.createElement('button');
+    del.textContent = '✕'; del.title = 'Delete checkpoint';
+    del.onclick = () => { state.checkpoints.splice(i, 1); save(); renderCheckpoints(); };
+    row.append(name, count, back, del);
+    list.appendChild(row);
+  });
+}
+$('saveCp').onclick = () => {
+  state.checkpoints.push({
+    name: 'Checkpoint ' + (state.checkpoints.length + 1),
+    letters: Object.assign({}, state.letters),
+    crosses: Object.assign({}, state.crosses)
+  });
+  save(); renderCheckpoints();
+};
+$('addTag').onclick = () => {
+  const palette = ['#f5a623', '#4a90e2', '#7ed321', '#d0021b', '#9013fe', '#50e3c2', '#b8860b', '#ff69b4'];
+  const t = { id: 't' + Date.now(), color: palette[state.tags.length % palette.length], label: '' };
+  state.tags.push(t); state.activeTag = t.id; state.mode = 'tags';
+  save(); renderUI();
+};
+$('clearTags').onclick = () => { state.cellTags = {}; save(); render(); };
+function paintBlock(r, c) {
+  const key = r + ',' + c;
+  if (blockDrag) { state.obstacles[key] = true; delete state.letters[key]; delete state.crosses[key]; }
+  else delete state.obstacles[key];
+  render();
+}
+
+function cellClick(r, c) {
+  if (state.mode !== 'letters') return;
+  const key = r + ',' + c;
+  if (state.obstacles[key]) return;
+  if (state.active === '#x') { state.crosses[key] ? delete state.crosses[key] : state.crosses[key] = true; save(); render(); return; }
+  if (state.active === '') delete state.crosses[key];
+  if (state.active === '') delete state.letters[key];
+  else if (state.letters[key] === state.active) delete state.letters[key];
+  else state.letters[key] = state.active;
+  save(); render();
+}
+
+function renderPalette() {
+  const p = $('palette');
+  p.innerHTML = '';
+  for (const L of letters()) {
+    const b = document.createElement('button');
+    b.textContent = L === 'V' ? 'V · Victim' : L;
+    const placedCount = Object.values(state.letters).filter(v => v === L).length;
+    b.className = (state.active === L ? 'on' : '') + (placedCount ? ' placed' : '') + (placedCount > 1 ? ' dup' : '') + (L === 'V' ? ' victim' : '');
+    if (placedCount > 1) b.dataset.dup = ' ×' + placedCount;
+    b.onclick = () => { state.active = L; save(); renderPalette(); render(); };
+    p.appendChild(b);
+  }
+  const x = document.createElement('button');
+  x.textContent = '✕ note';
+  x.style.width = 'auto';
+  x.className = state.active === '#x' ? 'on' : '';
+  x.onclick = () => { state.active = '#x'; save(); renderPalette(); render(); };
+  p.appendChild(x);
+  const e = document.createElement('button');
+  e.textContent = 'Eraser';
+  e.className = state.active === '' ? 'on' : '';
+  e.onclick = () => { state.active = ''; save(); renderPalette(); render(); };
+  p.appendChild(e);
+  const placedSet = new Set(Object.values(state.letters));
+  const left = letters().filter(L => !placedSet.has(L));
+  $('leftInfo').textContent = left.length
+    ? 'Left to place (' + left.length + '): ' + left.join(', ')
+    : 'All letters placed ✓';
+}
+
+function renderUI() {
+  $('mWalls').className = state.mode === 'walls' ? 'on' : '';
+  $('mBlocks').className = state.mode === 'blocks' ? 'on' : '';
+  $('mTags').className = state.mode === 'tags' ? 'on' : '';
+  $('mLetters').className = state.mode === 'letters' ? 'on' : '';
+  $('lettersPanel').style.display = state.mode === 'letters' ? '' : 'none';
+  $('tagPanel').style.display = state.mode === 'tags' ? '' : 'none';
+  $('blockMode').value = state.block;
+  $('size').value = state.n;
+  $('count').value = state.count;
+  $('setupSummary').textContent = 'Setup: ' + state.n + '×' + state.n + ' grid, letters A–' + String.fromCharCode(64 + state.count) + ' + V';
+  $('hint').textContent = state.mode === 'walls'
+    ? 'Click or click-and-drag along grid lines (they highlight blue on hover) to draw thick walls. Starting on an existing wall erases instead.'
+    : state.mode === 'tags'
+    ? 'Select a tag (the circle), then click or drag over cells to colour them. Starting on a cell that already has that colour erases. Tags are only notes: they do not affect any rules.'
+    : state.mode === 'blocks'
+    ? 'Click or click-and-drag cells to mark obstacles (plant pots, tables, etc.) that can\'t hold a letter. Starting on an existing obstacle erases instead.'
+    : 'Pick a letter, then click a cell to place it (click again to remove). Grey ✕ = blocked by the rule; red = a conflict. Keys A–Z select a letter; X (or the ✕ note button) places a red ✕ note: your own "cannot go here" marker that does not block anything.';
+  renderPalette();
+  renderTags();
+  renderCheckpoints();
+  render();
+}
+
+$('apply').onclick = () => {
+  const n = Math.max(3, Math.min(15, parseInt($('size').value) || 9));
+  const cnt = Math.max(1, Math.min(21, parseInt($('count').value) || 8));
+  if ((walls.size || Object.keys(state.letters).length || Object.keys(state.obstacles).length || Object.keys(state.crosses).length || Object.keys(state.cellTags).length) && !confirm('Changing size clears walls and letters. Continue?')) return;
+  state.n = n; state.count = cnt; state.letters = {}; state.obstacles = {}; state.crosses = {}; state.cellTags = {}; state.checkpoints = []; walls = new Set(); state.active = 'A';
+  save(); renderUI();
+  $('setup').open = false;
+};
+for (let i = 1; i <= 21; i++) {
+  const o = document.createElement('option');
+  o.value = i; o.textContent = String.fromCharCode(64 + i);
+  $('count').appendChild(o);
+}
+$('count').onchange = () => {
+  const cnt = Math.max(1, Math.min(21, parseInt($('count').value) || state.count));
+  const valid = new Set([...Array.from({ length: cnt }, (_, i) => String.fromCharCode(65 + i)), 'V']);
+  const dropped = Object.keys(state.letters).filter(k => !valid.has(state.letters[k]));
+  if (dropped.length && !confirm('Reducing the letters removes ' + dropped.length + ' placed letter(s) beyond the new range. Continue?')) { $('count').value = state.count; return; }
+  dropped.forEach(k => delete state.letters[k]);
+  state.count = cnt;
+  if (!valid.has(state.active) && state.active !== '' && state.active !== '#x') state.active = 'A';
+  save(); renderUI();
+};
+$('mWalls').onclick = () => { state.mode = 'walls'; save(); renderUI(); };
+$('mBlocks').onclick = () => { state.mode = 'blocks'; save(); renderUI(); };
+$('clearCrosses').onclick = () => { state.crosses = {}; save(); render(); };
+$('clearBlocks').onclick = () => { state.obstacles = {}; save(); render(); };
+$('mTags').onclick = () => { state.mode = 'tags'; save(); renderUI(); };
+$('mLetters').onclick = () => { state.mode = 'letters'; save(); renderUI(); };
+$('blockMode').onchange = e => { state.block = e.target.value; save(); render(); };
+$('clearLetters').onclick = () => { state.letters = {}; save(); render(); };
+$('clearWalls').onclick = () => { walls = new Set(); save(); render(); };
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  const k = e.key.toUpperCase();
+  if (state.mode === 'letters' && k === 'X' && !letters().includes('X')) { state.active = '#x'; save(); renderPalette(); render(); return; }
+  if (state.mode === 'letters' && /^[A-Z]$/.test(k) && letters().includes(k)) { state.active = k; save(); renderPalette(); render(); }
+  if (state.mode === 'letters' && (e.key === 'Backspace' || e.key === 'Delete')) { state.active = ''; save(); renderPalette(); render(); }
+});
+
+const hadSave = !!localStorage.getItem(SAVE);
+load();
+$('setup').open = !hadSave; // open for first-time setup, collapsed once a board exists
+renderUI();
+</script>
+</body>
+</html>
