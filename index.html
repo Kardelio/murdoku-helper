@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Murdoku Helper</title>
 <style>
   :root { --accent: #2f5bea; --accent-soft: #e8eeff; --line: #e1e4ea; --muted: #6b7280; }
@@ -22,6 +23,8 @@
     .sidebar { overflow: visible; }
     .stage svg { width: 100%; }
     .topbar p { display: none; }
+    input, select { font-size: 16px; }
+    .stage { padding: 6px; }
   }
   .card { flex: none; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; box-shadow: 0 1px 2px rgba(20,30,60,.04); }
   .card h2 { margin: 0 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 700; }
@@ -97,6 +100,7 @@
   .x { font: 20px system-ui, sans-serif; fill: #aaa; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
   .wall { stroke: #111; stroke-width: 6; stroke-linecap: square; pointer-events: none; }
   .hit { stroke: transparent; stroke-width: 14; cursor: pointer; }
+  @media (pointer: coarse) { .hit { stroke-width: 26; } }
   .hit:hover { stroke: rgba(40,120,255,.35); }
 </style>
 </head>
@@ -239,22 +243,25 @@ function render() {
     // suspected hatch is an overlay, so it also shows on top of colour-tagged cells
     if (suspect) el('rect', { x: c * CELL, y: r * CELL, width: CELL, height: CELL, fill: 'url(#hatch)', 'pointer-events': 'none' }, g);
     rect.addEventListener('click', () => { if (state.mode === 'letters') cellClick(r, c); });
-    rect.addEventListener('mousedown', e => {
+    const down = e => {
       if (state.mode === 'tags') {
         e.preventDefault();
         tagDrag = (state.activeTag && state.cellTags[key] !== state.activeTag) ? 'paint' : 'erase';
         paintTag(r, c);
-        return;
-      }
-      if (state.mode !== 'blocks') return;
-      e.preventDefault();
-      blockDrag = !state.obstacles[key];
-      paintBlock(r, c);
-    });
-    rect.addEventListener('mouseenter', e => {
-      if (blockDrag !== null && e.buttons & 1) paintBlock(r, c);
-      if (tagDrag !== null && e.buttons & 1) paintTag(r, c);
-    });
+      } else if (state.mode === 'blocks') {
+        e.preventDefault();
+        blockDrag = !state.obstacles[key];
+        paintBlock(r, c);
+      } else return;
+      if (e.type === 'touchstart') trackTouch(e);
+    };
+    rect._enter = () => {
+      if (blockDrag !== null) paintBlock(r, c);
+      if (tagDrag !== null) paintTag(r, c);
+    };
+    rect.addEventListener('mousedown', down);
+    rect.addEventListener('touchstart', down, { passive: false });
+    rect.addEventListener('mouseenter', e => { if (e.buttons & 1) rect._enter(); });
     if (cross && !L) { const t = el('text', { x: c * CELL + CELL / 2, y: r * CELL + CELL / 2, class: 'note' }, g); t.textContent = '✕'; }
     if (L) { const t = el('text', { x: c * CELL + CELL / 2, y: r * CELL + CELL / 2, class: 'letter' + (L === 'V' ? ' victim' : '') }, g); t.textContent = L; }
     else if (blocked) { const t = el('text', { x: c * CELL + CELL / 2, y: r * CELL + CELL / 2, class: 'x' }, g); t.textContent = '✕'; }
@@ -304,18 +311,48 @@ function render() {
     };
     const hit = (k, x1, y1, x2, y2) => {
       const h = el('line', { x1, y1, x2, y2, class: 'hit' }, g);
-      h.addEventListener('mousedown', e => { e.preventDefault(); dragAdd = !walls.has(k); apply(k); });
-      h.addEventListener('mouseenter', e => { if (dragAdd !== null && e.buttons & 1) apply(k); });
+      const down = e => {
+        e.preventDefault();
+        dragAdd = !walls.has(k); apply(k);
+        if (e.type === 'touchstart') trackTouch(e);
+      };
+      h._enter = () => { if (dragAdd !== null) apply(k); };
+      h.addEventListener('mousedown', down);
+      h.addEventListener('touchstart', down, { passive: false });
+      h.addEventListener('mouseenter', e => { if (e.buttons & 1) h._enter(); });
     };
     for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
       if (r < n - 1) hit(`h,${r},${c}`, c * CELL + 6, (r + 1) * CELL, (c + 1) * CELL - 6, (r + 1) * CELL);
       if (c < n - 1) hit(`v,${r},${c}`, (c + 1) * CELL, r * CELL + 6, (c + 1) * CELL, (r + 1) * CELL - 6);
     }
     const end = () => { if (dragAdd !== null) { dragAdd = null; save(); } };
-    svg.onmouseup = end;
     svg.onmouseleave = end;
-    document.addEventListener('mouseup', end, { once: true });
-  }
+    wallEnd = end;
+  } else wallEnd = null;
+}
+
+// Touch drag: a touch keeps targeting the element it started on (even after a re-render removes it),
+// so follow the finger manually and hand each element it passes over to its _enter handler.
+let wallEnd = null;
+document.addEventListener('mouseup', () => { if (wallEnd) wallEnd(); });
+function trackTouch(e) {
+  const tgt = e.target;
+  let last = tgt;
+  const mv = ev => {
+    ev.preventDefault();
+    const t = ev.touches[0];
+    const u = document.elementFromPoint(t.clientX, t.clientY);
+    if (u && u !== last && u._enter) { last = u; u._enter(); }
+  };
+  const end = () => {
+    tgt.removeEventListener('touchmove', mv);
+    tgt.removeEventListener('touchend', end);
+    tgt.removeEventListener('touchcancel', end);
+    document.dispatchEvent(new MouseEvent('mouseup'));
+  };
+  tgt.addEventListener('touchmove', mv, { passive: false });
+  tgt.addEventListener('touchend', end);
+  tgt.addEventListener('touchcancel', end);
 }
 
 let blockDrag = null, tagDrag = null;

@@ -60,5 +60,5 @@ In the Letters tool, click in the faint space above a column or beside a row to 
 The **Clear** panel (collapsed by default so you do not hit it by accident) clears walls, obstacles, tag colours, letters or ✕ notes individually.
 
 ## Notes
-- Click-and-drag drawing uses the mouse. On a phone, taps work but dragging a finger across cells may not.
+- Works on phones too: the layout stacks (grid on top, tools below) and you can drag a finger to draw walls, obstacles and colours.
 - It is one file (`index.html`) with no dependencies.
