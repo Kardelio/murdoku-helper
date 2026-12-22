@@ -2,6 +2,10 @@
 
 A small, single-page scratchpad for playing [Murdoku](https://en.wikipedia.org/wiki/Murdoku) puzzles.
 
+![The full Murdoku Helper: grid on the left, tools on the right](screenshot1.png)
+
+*An 8×8 puzzle mid-solve: room walls, obstacles, a colour tag (orange), placed letters with their rows and columns greyed out, and tool options on the right.*
+
 ## What it is (and isn't)
 
 This is **not a solver and not a cheat.** It does not know the answer to any puzzle and will never tell you where a letter goes. The fun of Murdoku is working out the clues and deciding where everyone, and the victim, belongs, and that is still entirely up to you.
@@ -46,6 +50,11 @@ Switch to **Letters** and pick a letter, then click a cell to place it (click ag
 
 ### 4. Checkpoints
 Once you are sure of a few letters, click **Save checkpoint**. Add more letters and try things out; if it goes wrong, click **Restore** to jump back to the saved letters and ✕ notes. You can keep several and rename them. Walls, obstacles and colours are not affected by restoring.
+
+### Suspected rows and columns
+In the Letters tool, click in the faint space above a column or beside a row to tag it with the selected letter, for example when the puzzle tells you "D is in this column". The cells in that line get a blue hatch: a softer "probably not available" marker that is only a hint and never blocks anything for real. It also shows over colour-tagged cells.
+
+![Close-up of the grid, showing the hinted D column hatch and a G tag beside a row](screenshot2.png)
 
 ### Clearing things
 The **Clear** panel (collapsed by default so you do not hit it by accident) clears walls, obstacles, tag colours, letters or ✕ notes individually.
