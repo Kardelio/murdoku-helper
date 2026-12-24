@@ -345,8 +345,7 @@ function render() {
       if (dragAdd) walls.add(k); else walls.delete(k);
       showWall(k);
     };
-    // Dragging follows the pointer's nearest grid corner (with a dead zone), so jiggle off the line
-    // never creates side branches: an edge is only drawn when you move from one corner to the next.
+    // Dragging follows the pointer's nearest grid corner (the pen sticks to its line).
     const toGrid = (cx, cy) => {
       const p = svg.createSVGPoint(); p.x = cx; p.y = cy;
       const q = p.matrixTransform(g.getScreenCTM().inverse());
@@ -358,17 +357,29 @@ function render() {
       if (a.r === b.r) { const c = Math.min(a.c, b.c); return a.r >= 1 && a.r <= R - 1 ? `h,${a.r - 1},${c}` : null; }
       const r = Math.min(a.r, b.r); return a.c >= 1 && a.c <= C - 1 ? `v,${r},${a.c - 1}` : null;
     };
+    // Smoothing: the pen sticks to the line it is on. Carrying on straight needs only a short move;
+    // turning needs a clear, deliberate sideways move, so jiggle never makes side branches.
+    let axis = null; // 'h' or 'v': direction of the last step
+    const GO = 0.5, TURN = 0.75;
     const dragTo = (cx, cy) => {
       if (dragAdd === null || !cur) return;
-      const pt = toGrid(cx, cy), cand = clampV(pt.x, pt.y);
-      if (cand.r === cur.r && cand.c === cur.c) return;
-      if (Math.hypot(pt.x - cand.c, pt.y - cand.r) > 0.3) return;
-      while (cur.r !== cand.r || cur.c !== cand.c) {
-        const dr = cand.r - cur.r, dc = cand.c - cur.c;
-        const nxt = Math.abs(dc) >= Math.abs(dr) ? { r: cur.r, c: cur.c + Math.sign(dc) } : { r: cur.r + Math.sign(dr), c: cur.c };
+      const pt = toGrid(cx, cy);
+      for (let guard = 0; guard < 60; guard++) {
+        const dx = pt.x - cur.c, dy = pt.y - cur.r, ax = Math.abs(dx), ay = Math.abs(dy);
+        let step = null;
+        if (!axis) {
+          if (Math.max(ax, ay) >= GO) step = ax >= ay ? { h: Math.sign(dx) } : { v: Math.sign(dy) };
+        } else {
+          const along = axis === 'h' ? dx : dy, perp = axis === 'h' ? dy : dx;
+          if (Math.abs(along) >= GO && Math.abs(along) >= Math.abs(perp) * 0.6) step = axis === 'h' ? { h: Math.sign(along) } : { v: Math.sign(along) };
+          else if (Math.abs(perp) >= TURN && Math.abs(perp) > Math.abs(along) * 1.5) step = axis === 'h' ? { v: Math.sign(perp) } : { h: Math.sign(perp) };
+        }
+        if (!step) return;
+        const nxt = step.h ? { r: cur.r, c: cur.c + step.h } : { r: cur.r + step.v, c: cur.c };
+        if (nxt.r < 0 || nxt.r > R || nxt.c < 0 || nxt.c > C) return;
         const k = stepEdge(cur, nxt);
         if (k) apply(k);
-        cur = nxt;
+        cur = nxt; axis = step.h ? 'h' : 'v';
       }
     };
     dragHook = dragTo;
@@ -378,7 +389,7 @@ function render() {
         e.preventDefault();
         dragAdd = !walls.has(k); apply(k);
         const pt = e.touches ? e.touches[0] : e, p = toGrid(pt.clientX, pt.clientY);
-        cur = clampV(p.x, p.y);
+        cur = clampV(p.x, p.y); axis = null;
         if (e.type === 'touchstart') trackTouch(e);
       };
       h.addEventListener('mousedown', down);
