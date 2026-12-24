@@ -28,7 +28,7 @@ Your work is saved automatically in your browser (local storage), so a refresh w
 
 ### 1. Setup
 Open the **Setup** panel and choose:
-- **Grid size**: the grid is always square (6×6, 9×9, ...).
+- **Rows / Columns**: set them independently, so non-square grids (e.g. 9×10) work.
 - **Letters A to**: the last letter the puzzle uses. **V (the victim) is always added**, so "A to H" gives you A-H plus V.
 
 Click **Set size (resets)**. The panel then folds away; click it to reopen.
@@ -53,6 +53,8 @@ Once you are sure of a few letters, click **Save checkpoint**. Add more letters 
 
 ### Suspected rows and columns
 In the Letters tool, click in the faint space above a column or beside a row to tag it with the selected letter, for example when the puzzle tells you "D is in this column". The cells in that line get a blue hatch: a softer "probably not available" marker that is only a hint and never blocks anything for real. It also shows over colour-tagged cells.
+
+The same works for a whole room: in the Letters tool, hover along the inside of a room's walls (the whole room lights up), then click to mark it with the selected letter. Every cell in that room gets the blue hatch and a small letter in its corner. Click again with the same letter to remove it. Room hints follow the walls, so draw the walls first.
 
 ![Close-up of the grid, showing the hinted D column hatch and a G tag beside a row](screenshot2.png)
 

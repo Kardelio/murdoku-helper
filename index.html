@@ -92,6 +92,9 @@
   .slot.live:hover { fill: rgba(47,91,234,.08); }
   .hintl { font: bold 18px system-ui, sans-serif; fill: #2f5bea; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
   .hintl.victim { fill: #d10f0f; }
+  .roomstrip { fill: transparent; cursor: pointer; }
+  .roomhint { font: bold 13px system-ui, sans-serif; fill: #2f5bea; dominant-baseline: hanging; pointer-events: none; }
+  .roomhint.victim { fill: #d10f0f; }
   .cell.blocked { fill: #e3e3e3; }
   .cell.conflict { fill: #ffd0d0; }
   .cell.obstacle { fill: #666; cursor: pointer; }
@@ -112,7 +115,8 @@
     <details class="card" id="setup">
       <summary id="setupSummary">Setup</summary>
       <div class="fields">
-        <label>Grid size <input id="size" type="number" min="3" max="15" value="9"></label>
+        <label>Rows <input id="rows" type="number" min="3" max="15" value="9"></label>
+        <label>Columns <input id="cols" type="number" min="3" max="15" value="9"></label>
         <label>Letters A to <select id="count"></select></label>
         <span class="plusv">+ V (victim)</span>
       </div>
@@ -162,6 +166,7 @@
         <button id="clearLetters">Letters</button>
         <button id="clearCrosses">X notes</button>
         <button id="clearHints">Row/col hints</button>
+        <button id="clearAll" style="grid-column: 1 / -1; font-weight: 700">All (reset to blank)</button>
       </div>
     </details>
   </div>
@@ -170,7 +175,7 @@
 <script>
 const CELL = 60, PAD = 10, M = 30; // M = margin above/left of the grid for row/column hint slots
 const SAVE = 'murdoku-helper-v1';
-let state = { n: 9, walls: [], letters: {}, obstacles: {}, crosses: {}, hintRows: {}, hintCols: {}, tags: [{ id: 't1', color: '#f5a623', label: 'Chair' }], cellTags: {}, checkpoints: [], count: 8, activeTag: 't1', mode: 'walls', block: 'any', active: 'A' };
+let state = { rows: 9, cols: 9, walls: [], letters: {}, obstacles: {}, crosses: {}, hintRows: {}, hintCols: {}, hintRooms: {}, tags: [{ id: 't1', color: '#f5a623', label: 'Chair' }], cellTags: {}, checkpoints: [], count: 8, activeTag: 't1', mode: 'walls', block: 'any', active: 'A' };
 // walls: "h,r,c" = line under cell (r,c) (between row r and r+1); "v,r,c" = line right of cell (r,c)
 let walls = new Set();
 
@@ -192,7 +197,7 @@ function save() {
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(SAVE));
-    if (s && s.n) { state = Object.assign(state, s); walls = new Set(state.walls); }
+    if (s && (s.n || s.rows)) { state = Object.assign(state, s); if (!s.rows) { state.rows = state.cols = s.n; } delete state.n; walls = new Set(state.walls); }
   } catch (e) {}
 }
 
@@ -206,12 +211,33 @@ function blockedBy(r, c) {
   return out;
 }
 
+// rooms = connected areas of cells separated by walls (flood fill)
+function computeRooms() {
+  const R = state.rows, C = state.cols, id = {};
+  let next = 0;
+  for (let r0 = 0; r0 < R; r0++) for (let c0 = 0; c0 < C; c0++) {
+    if (id[r0 + ',' + c0] !== undefined) continue;
+    const stack = [[r0, c0]]; id[r0 + ',' + c0] = next;
+    while (stack.length) {
+      const [r, c] = stack.pop();
+      const go = (nr, nc, wall) => {
+        if (nr < 0 || nc < 0 || nr >= R || nc >= C || walls.has(wall) || id[nr + ',' + nc] !== undefined) return;
+        id[nr + ',' + nc] = next; stack.push([nr, nc]);
+      };
+      go(r - 1, c, `h,${r - 1},${c}`); go(r + 1, c, `h,${r},${c}`);
+      go(r, c - 1, `v,${r},${c - 1}`); go(r, c + 1, `v,${r},${c}`);
+    }
+    next++;
+  }
+  return id;
+}
+
 function render() {
-  const n = state.n, size = n * CELL;
+  const R = state.rows, C = state.cols, W = C * CELL, H = R * CELL;
   const svg = $('board');
   svg.innerHTML = '';
   renderPalette();
-  svg.setAttribute('viewBox', `0 0 ${size + M + PAD} ${size + M + PAD}`);
+  svg.setAttribute('viewBox', `0 0 ${W + M + PAD} ${H + M + PAD}`);
   const defs = el('defs', {}, svg);
   const pat = el('pattern', { id: 'hatch', width: 8, height: 8, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' }, defs);
   el('line', { x1: 0, y1: 0, x2: 0, y2: 8, stroke: '#a9bdf0', 'stroke-width': 2.5 }, pat);
@@ -225,8 +251,13 @@ function render() {
   fade('fadeLeft', 0, 0, -M, 0);
   const g = el('g', { transform: `translate(${M},${M})` }, svg);
 
+  // room hints: each anchor cell names the room it sits in; that room is suspected for the letter
+  const roomOf = computeRooms(), roomHint = {};
+  for (const k in state.hintRooms) if (roomOf[k] !== undefined) roomHint[roomOf[k]] = state.hintRooms[k];
+  const roomLabelled = {};
+
   // cells
-  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+  for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
     const key = r + ',' + c, L = state.letters[key];
     const by = blockedBy(r, c);
     const obs = !!state.obstacles[key];
@@ -235,7 +266,7 @@ function render() {
     const blocked = !L && !obs && !cross && (state.block === 'any' ? by.length > 0 : by.includes(state.active));
     const conflict = L && (cross || (state.block === 'any' ? by.length > 0 : by.includes(L)));
     // suspected (hinted) letters for this row/column: shown as a hatch, never as a real block
-    const hints = [state.hintRows[r], state.hintCols[c]].filter(Boolean);
+    const hints = [state.hintRows[r], state.hintCols[c], roomHint[roomOf[key]]].filter(Boolean);
     const suspect = !L && !obs && !blocked && hints.some(h => state.block === 'any' || h === state.active);
     const rect = el('rect', { x: c * CELL, y: r * CELL, width: CELL, height: CELL,
       class: 'cell' + (obs ? ' obstacle' : '') + (blocked ? ' blocked' : '') + (conflict ? ' conflict' : '') + (suspect ? ' suspect' : '') }, g);
@@ -262,6 +293,12 @@ function render() {
     rect.addEventListener('mousedown', down);
     rect.addEventListener('touchstart', down, { passive: false });
     rect.addEventListener('mouseenter', e => { if (e.buttons & 1) rect._enter(); });
+    const rh = roomHint[roomOf[key]];
+    if (rh && !roomLabelled[roomOf[key]]) {
+      roomLabelled[roomOf[key]] = true;
+      const t = el('text', { x: c * CELL + 4, y: r * CELL + 3, class: 'roomhint' + (rh === 'V' ? ' victim' : '') }, g);
+      t.textContent = rh;
+    }
     if (cross && !L) { const t = el('text', { x: c * CELL + CELL / 2, y: r * CELL + CELL / 2, class: 'note' }, g); t.textContent = '✕'; }
     if (L) { const t = el('text', { x: c * CELL + CELL / 2, y: r * CELL + CELL / 2, class: 'letter' + (L === 'V' ? ' victim' : '') }, g); t.textContent = L; }
     else if (blocked) { const t = el('text', { x: c * CELL + CELL / 2, y: r * CELL + CELL / 2, class: 'x' }, g); t.textContent = '✕'; }
@@ -284,20 +321,19 @@ function render() {
       t.textContent = hint;
     }
   };
-  for (let i = 0; i <= n; i++) {
-    el('line', { x1: i * CELL, y1: 0, x2: i * CELL, y2: -M, stroke: 'url(#fadeTop)', 'stroke-width': 1, 'pointer-events': 'none' }, g);
-    el('line', { x1: 0, y1: i * CELL, x2: -M, y2: i * CELL, stroke: 'url(#fadeLeft)', 'stroke-width': 1, 'pointer-events': 'none' }, g);
-  }
-  for (let i = 0; i < n; i++) { slot('col', i); slot('row', i); }
+  for (let i = 0; i <= C; i++) el('line', { x1: i * CELL, y1: 0, x2: i * CELL, y2: -M, stroke: 'url(#fadeTop)', 'stroke-width': 1, 'pointer-events': 'none' }, g);
+  for (let i = 0; i <= R; i++) el('line', { x1: 0, y1: i * CELL, x2: -M, y2: i * CELL, stroke: 'url(#fadeLeft)', 'stroke-width': 1, 'pointer-events': 'none' }, g);
+  for (let i = 0; i < C; i++) slot('col', i);
+  for (let i = 0; i < R; i++) slot('row', i);
 
   // walls (drawn) incl. outer border
   const line = (x1, y1, x2, y2) => el('line', { x1, y1, x2, y2, class: 'wall' }, g);
-  el('rect', { x: 0, y: 0, width: size, height: size, fill: 'none', stroke: '#111', 'stroke-width': 6, 'pointer-events': 'none' }, g);
+  el('rect', { x: 0, y: 0, width: W, height: H, fill: 'none', stroke: '#111', 'stroke-width': 6, 'pointer-events': 'none' }, g);
   // one (possibly hidden) wall line per internal edge, so drags can update live without re-rendering
   const wallEls = {};
-  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
-    if (r < n - 1) { const k = `h,${r},${c}`; wallEls[k] = line(c * CELL, (r + 1) * CELL, (c + 1) * CELL, (r + 1) * CELL); }
-    if (c < n - 1) { const k = `v,${r},${c}`; wallEls[k] = line((c + 1) * CELL, r * CELL, (c + 1) * CELL, (r + 1) * CELL); }
+  for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
+    if (r < R - 1) { const k = `h,${r},${c}`; wallEls[k] = line(c * CELL, (r + 1) * CELL, (c + 1) * CELL, (r + 1) * CELL); }
+    if (c < C - 1) { const k = `v,${r},${c}`; wallEls[k] = line((c + 1) * CELL, r * CELL, (c + 1) * CELL, (r + 1) * CELL); }
   }
   const showWall = k => wallEls[k].style.display = walls.has(k) ? '' : 'none';
   for (const k in wallEls) showWall(k);
@@ -309,31 +345,86 @@ function render() {
       if (dragAdd) walls.add(k); else walls.delete(k);
       showWall(k);
     };
+    // Dragging follows the pointer's nearest grid corner (with a dead zone), so jiggle off the line
+    // never creates side branches: an edge is only drawn when you move from one corner to the next.
+    const toGrid = (cx, cy) => {
+      const p = svg.createSVGPoint(); p.x = cx; p.y = cy;
+      const q = p.matrixTransform(g.getScreenCTM().inverse());
+      return { x: q.x / CELL, y: q.y / CELL };
+    };
+    const clampV = (x, y) => ({ r: Math.max(0, Math.min(R, Math.round(y))), c: Math.max(0, Math.min(C, Math.round(x))) });
+    let cur = null;
+    const stepEdge = (a, b) => { // edge key between adjacent corners a and b (null on the outer border)
+      if (a.r === b.r) { const c = Math.min(a.c, b.c); return a.r >= 1 && a.r <= R - 1 ? `h,${a.r - 1},${c}` : null; }
+      const r = Math.min(a.r, b.r); return a.c >= 1 && a.c <= C - 1 ? `v,${r},${a.c - 1}` : null;
+    };
+    const dragTo = (cx, cy) => {
+      if (dragAdd === null || !cur) return;
+      const pt = toGrid(cx, cy), cand = clampV(pt.x, pt.y);
+      if (cand.r === cur.r && cand.c === cur.c) return;
+      if (Math.hypot(pt.x - cand.c, pt.y - cand.r) > 0.3) return;
+      while (cur.r !== cand.r || cur.c !== cand.c) {
+        const dr = cand.r - cur.r, dc = cand.c - cur.c;
+        const nxt = Math.abs(dc) >= Math.abs(dr) ? { r: cur.r, c: cur.c + Math.sign(dc) } : { r: cur.r + Math.sign(dr), c: cur.c };
+        const k = stepEdge(cur, nxt);
+        if (k) apply(k);
+        cur = nxt;
+      }
+    };
+    dragHook = dragTo;
     const hit = (k, x1, y1, x2, y2) => {
       const h = el('line', { x1, y1, x2, y2, class: 'hit' }, g);
       const down = e => {
         e.preventDefault();
         dragAdd = !walls.has(k); apply(k);
+        const pt = e.touches ? e.touches[0] : e, p = toGrid(pt.clientX, pt.clientY);
+        cur = clampV(p.x, p.y);
         if (e.type === 'touchstart') trackTouch(e);
       };
-      h._enter = () => { if (dragAdd !== null) apply(k); };
       h.addEventListener('mousedown', down);
       h.addEventListener('touchstart', down, { passive: false });
-      h.addEventListener('mouseenter', e => { if (e.buttons & 1) h._enter(); });
     };
-    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
-      if (r < n - 1) hit(`h,${r},${c}`, c * CELL + 6, (r + 1) * CELL, (c + 1) * CELL - 6, (r + 1) * CELL);
-      if (c < n - 1) hit(`v,${r},${c}`, (c + 1) * CELL, r * CELL + 6, (c + 1) * CELL, (r + 1) * CELL - 6);
+    svg.onmousemove = e => { if (e.buttons & 1) dragTo(e.clientX, e.clientY); };
+    for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
+      if (r < R - 1) hit(`h,${r},${c}`, c * CELL + 6, (r + 1) * CELL, (c + 1) * CELL - 6, (r + 1) * CELL);
+      if (c < C - 1) hit(`v,${r},${c}`, (c + 1) * CELL, r * CELL + 6, (c + 1) * CELL, (r + 1) * CELL - 6);
     }
     const end = () => { if (dragAdd !== null) { dragAdd = null; save(); } };
     svg.onmouseleave = end;
     wallEnd = end;
-  } else wallEnd = null;
+  } else { wallEnd = null; dragHook = null; svg.onmousemove = null; }
+
+  // room hints: hover (or tap) the wall strip on the inside edge of a room to select that whole room
+  if (state.mode === 'letters') {
+    const hov = el('g', { 'pointer-events': 'none' }, g);
+    const show = (r, c) => {
+      hov.innerHTML = '';
+      const id = roomOf[r + ',' + c];
+      for (const k in roomOf) if (roomOf[k] === id) {
+        const [rr, cc] = k.split(',').map(Number);
+        el('rect', { x: cc * CELL, y: rr * CELL, width: CELL, height: CELL, fill: 'rgba(47,91,234,.18)' }, hov);
+      }
+    };
+    const T = 12;
+    const strip = (x, y, w, h, r, c) => {
+      const s = el('rect', { x, y, width: w, height: h, class: 'roomstrip' }, g);
+      s.addEventListener('mouseenter', () => show(r, c));
+      s.addEventListener('mouseleave', () => { hov.innerHTML = ''; });
+      s.addEventListener('click', () => roomClick(r, c));
+    };
+    for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
+      const x = c * CELL, y = r * CELL;
+      if (c === 0 || walls.has(`v,${r},${c - 1}`)) strip(x, y, T, CELL, r, c);
+      if (c === C - 1 || walls.has(`v,${r},${c}`)) strip(x + CELL - T, y, T, CELL, r, c);
+      if (r === 0 || walls.has(`h,${r - 1},${c}`)) strip(x, y, CELL, T, r, c);
+      if (r === R - 1 || walls.has(`h,${r},${c}`)) strip(x, y + CELL - T, CELL, T, r, c);
+    }
+  }
 }
 
 // Touch drag: a touch keeps targeting the element it started on (even after a re-render removes it),
 // so follow the finger manually and hand each element it passes over to its _enter handler.
-let wallEnd = null;
+let wallEnd = null, dragHook = null;
 document.addEventListener('mouseup', () => { if (wallEnd) wallEnd(); });
 function trackTouch(e) {
   const tgt = e.target;
@@ -341,6 +432,7 @@ function trackTouch(e) {
   const mv = ev => {
     ev.preventDefault();
     const t = ev.touches[0];
+    if (dragHook) dragHook(t.clientX, t.clientY);
     const u = document.elementFromPoint(t.clientX, t.clientY);
     if (u && u !== last && u._enter) { last = u; u._enter(); }
   };
@@ -447,6 +539,16 @@ function paintBlock(r, c) {
   render();
 }
 
+function roomClick(r, c) {
+  if (state.active === '#x') return;
+  const roomOf = computeRooms(), rid = roomOf[r + ',' + c];
+  // drop any existing hint anchored in this room, then set the new one (same letter again or none = clear)
+  let prev;
+  for (const k in state.hintRooms) if (roomOf[k] === rid) { prev = state.hintRooms[k]; delete state.hintRooms[k]; }
+  if (state.active !== '' && prev !== state.active) state.hintRooms[r + ',' + c] = state.active;
+  save(); render();
+}
+
 function cellClick(r, c) {
   if (state.mode !== 'letters') return;
   const key = r + ',' + c;
@@ -497,16 +599,16 @@ function renderUI() {
   $('lettersPanel').style.display = state.mode === 'letters' ? '' : 'none';
   $('tagPanel').style.display = state.mode === 'tags' ? '' : 'none';
   $('blockMode').value = state.block;
-  $('size').value = state.n;
+  $('rows').value = state.rows; $('cols').value = state.cols;
   $('count').value = state.count;
-  $('setupSummary').textContent = 'Setup: ' + state.n + '×' + state.n + ' grid, letters A–' + String.fromCharCode(64 + state.count) + ' + V';
+  $('setupSummary').textContent = 'Setup: ' + state.rows + '×' + state.cols + ' grid, letters A–' + String.fromCharCode(64 + state.count) + ' + V';
   $('hint').textContent = state.mode === 'walls'
     ? 'Click or click-and-drag along grid lines (they highlight blue on hover) to draw thick walls. Starting on an existing wall erases instead.'
     : state.mode === 'tags'
     ? 'Select a tag (the circle), then click or drag over cells to colour them. Starting on a cell that already has that colour erases. Tags are only notes: they do not affect any rules.'
     : state.mode === 'blocks'
     ? 'Click or click-and-drag cells to mark obstacles (plant pots, tables, etc.) that can\'t hold a letter. Starting on an existing obstacle erases instead.'
-    : 'Pick a letter, then click a cell to place it (click again to remove). Grey ✕ = blocked by the rule; red = a conflict. Click the faint boxes above a column or left of a row to tag it with the selected letter as a suspected hint (shown as a blue hatch, not a real block). Keys A–Z select a letter; X (or the ✕ note button) places a red ✕ note: your own "cannot go here" marker that does not block anything.';
+    : 'Pick a letter, then click a cell to place it (click again to remove). Grey ✕ = blocked by the rule; red = a conflict. Click the faint boxes above a column or left of a row, or hover the inner edge of a room (along its walls) and click, to tag that row/column/whole room with the selected letter as a suspected hint (shown as a blue hatch, not a real block). Keys A–Z select a letter; X (or the ✕ note button) places a red ✕ note: your own "cannot go here" marker that does not block anything.';
   renderPalette();
   renderTags();
   renderCheckpoints();
@@ -514,10 +616,11 @@ function renderUI() {
 }
 
 $('apply').onclick = () => {
-  const n = Math.max(3, Math.min(15, parseInt($('size').value) || 9));
+  const rows = Math.max(3, Math.min(15, parseInt($('rows').value) || 9));
+  const cols = Math.max(3, Math.min(15, parseInt($('cols').value) || 9));
   const cnt = Math.max(1, Math.min(21, parseInt($('count').value) || 8));
   if ((walls.size || Object.keys(state.letters).length || Object.keys(state.obstacles).length || Object.keys(state.crosses).length || Object.keys(state.cellTags).length) && !confirm('Changing size clears walls and letters. Continue?')) return;
-  state.n = n; state.count = cnt; state.letters = {}; state.obstacles = {}; state.crosses = {}; state.hintRows = {}; state.hintCols = {}; state.cellTags = {}; state.checkpoints = []; walls = new Set(); state.active = 'A';
+  state.rows = rows; state.cols = cols; state.count = cnt; state.letters = {}; state.obstacles = {}; state.crosses = {}; state.hintRows = {}; state.hintCols = {}; state.hintRooms = {}; state.cellTags = {}; state.checkpoints = []; walls = new Set(); state.active = 'A';
   save(); renderUI();
   $('setup').open = false;
 };
@@ -538,7 +641,13 @@ $('count').onchange = () => {
 };
 $('mWalls').onclick = () => { state.mode = 'walls'; save(); renderUI(); };
 $('mBlocks').onclick = () => { state.mode = 'blocks'; save(); renderUI(); };
-$('clearHints').onclick = () => { state.hintRows = {}; state.hintCols = {}; save(); render(); };
+$('clearAll').onclick = () => {
+  if (!confirm('Reset everything to a blank grid (keeps grid size and letter count)?')) return;
+  state.letters = {}; state.obstacles = {}; state.crosses = {}; state.hintRows = {}; state.hintCols = {}; state.hintRooms = {}; state.cellTags = {}; state.checkpoints = [];
+  state.tags = [{ id: 't1', color: '#f5a623', label: 'Chair' }]; state.activeTag = 't1'; state.active = 'A';
+  walls = new Set(); save(); renderUI();
+};
+$('clearHints').onclick = () => { state.hintRows = {}; state.hintCols = {}; state.hintRooms = {}; save(); render(); };
 $('clearCrosses').onclick = () => { state.crosses = {}; save(); render(); };
 $('clearBlocks').onclick = () => { state.obstacles = {}; save(); render(); };
 $('mTags').onclick = () => { state.mode = 'tags'; save(); renderUI(); };
